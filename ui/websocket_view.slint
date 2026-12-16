@@ -1,0 +1,489 @@
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct WsKvRow {
+    key: string,
+    value: string,
+}
+
+component WsActionButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <color> bg;
+    in property <color> fg;
+    in property <color> border-col: transparent;
+    in property <bool> disabled: false;
+    callback clicked();
+    height: 30px;
+    border-radius: 6px;
+    border-width: root.border-col == transparent ? 0px : 1px;
+    border-color: root.border-col;
+    background: hit.pressed ? root.bg.darker(12%) : (hit.has-hover ? root.bg.transparentize(12%) : root.bg);
+    opacity: root.disabled ? 0.5 : 1;
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        enabled: !root.disabled;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        cross-axis-alignment: center;
+        if root.icon.width > 0: Image {
+            width: 16px;
+            height: 16px;
+            source: root.icon;
+            colorize: root.fg;
+        }
+        Text {
+            text: root.label;
+            color: root.fg;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component WebSocketPluginView inherits Rectangle {
+    in property <color> theme-surface;
+    in property <color> theme-surface-alt;
+    in property <color> theme-card;
+    in property <color> theme-border;
+    in property <color> theme-text;
+    in property <color> theme-text-muted;
+    in property <color> theme-accent;
+    in property <color> theme-accent-bg;
+    in property <color> plugin-accent;
+    private property <color> on-accent: root.theme-accent.to-oklch().lightness > 0.74 ? #051209 : #ffffff;
+
+    in-out property <string> request-name;
+    in-out property <string> url;
+    in-out property <string> subprotocols;
+    in-out property <string> auth-type: "None";
+    in-out property <string> auth-username;
+    in-out property <string> auth-secret;
+    in-out property <string> auth-location: "Header";
+    in-out property <string> connect-timeout: "10000";
+    in-out property <[WsKvRow]> headers: [];
+    in property <bool> has-authorization-header;
+    in property <bool> has-user-agent-header;
+    in-out property <[WsKvRow]> query-params: [];
+    in-out property <bool> is-loading;
+    in property <bool> is-connected;
+    in property <bool> suppress-events: false;
+    in-out property <int> active-subtab: 0;
+
+    callback request-name-changed(string);
+    callback url-changed(string);
+    callback connect-clicked();
+    callback disconnect-clicked();
+    callback save-clicked();
+    callback add-header(string);
+    callback update-header-key(int, string);
+    callback update-header-value(int, string);
+    callback remove-header(int);
+    callback add-query-param();
+    callback update-query-key(int, string);
+    callback update-query-value(int, string);
+    callback remove-query-param(int);
+    callback subprotocols-changed(string);
+    callback auth-type-changed(string);
+    callback auth-username-changed(string);
+    callback auth-secret-changed(string);
+    callback auth-location-changed(string);
+    callback connect-timeout-changed(string);
+
+    background: root.theme-surface;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            cross-axis-alignment: center;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Rectangle {
+                    height: 32px;
+                    border-radius: 5px;
+                    background: root.plugin-accent.transparentize(85%);
+                    border-width: 1px;
+                    border-color: root.plugin-accent.transparentize(45%);
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: "WS";
+                            color: root.theme-text;
+                            font-size: 11px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 32px;
+                    text: root.request-name;
+                    placeholder-text: "Untitled WebSocket Request";
+                    edited(val) => { root.request-name-changed(val); }
+                }
+            }
+            WsActionButton {
+                icon: @image-url("icons/save.svg");
+                label: "Save";
+                height: 32px;
+                bg: root.theme-card;
+                fg: root.theme-text;
+                clicked => { root.save-clicked(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 40px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: root.theme-border;
+                background: root.theme-surface-alt;
+                HorizontalLayout {
+                    padding: 2px;
+                    cross-axis-alignment: center;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        text <=> root.url;
+                        placeholder-text: "wss://echo.websocket.org";
+                        edited(val) => { root.url-changed(val); }
+                        accepted(_) => { root.connect-clicked(); }
+                    }
+                }
+            }
+            WsActionButton {
+                icon: @image-url("icons/send.svg");
+                label: root.is-loading ? "Connecting..." : (root.is-connected ? "Reconnect" : "Connect");
+                height: 40px;
+                bg: root.theme-accent;
+                fg: root.on-accent;
+                disabled: root.is-loading;
+                clicked => { root.connect-clicked(); }
+            }
+            if root.is-connected: WsActionButton {
+                label: "Disconnect";
+                height: 40px;
+                bg: #ef4444;
+                fg: #ffffff;
+                clicked => { root.disconnect-clicked(); }
+            }
+        }
+        Rectangle {
+            height: 34px;
+            background: root.theme-surface;
+            Rectangle {
+                y: parent.height - 1px;
+                width: 100%;
+                height: 1px;
+                background: root.theme-border;
+            }
+            HorizontalLayout {
+                spacing: root.width < 640px ? 4px : 10px;
+                alignment: start;
+                for label[index] in ["Headers", "Query", "Auth", "Settings"]: Rectangle {
+                    height: 34px;
+                    background: tab-hit.has-hover ? root.theme-card : transparent;
+                    tab-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.active-subtab = index; }
+                    }
+                    HorizontalLayout {
+                        padding-left: root.width < 640px ? 3px : 8px;
+                        padding-right: root.width < 640px ? 3px : 8px;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: label;
+                            font-size: 13px;
+                            font-weight: index == root.active-subtab ? 600 : 500;
+                            color: index == root.active-subtab ? root.theme-text : (tab-hit.has-hover ? root.theme-text : root.theme-text-muted);
+                            vertical-alignment: center;
+                        }
+                    }
+                    if index == root.active-subtab: Rectangle {
+                        y: parent.height - 2px;
+                        width: parent.width;
+                        height: 2px;
+                        background: root.plugin-accent;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            background: root.theme-surface;
+            if root.active-subtab == 0: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+                    WsActionButton {
+                        icon: @image-url("icons/plus.svg");
+                        label: "Add Header";
+                        height: 28px;
+                        bg: root.theme-accent;
+                        fg: root.on-accent;
+                        clicked => { root.add-header(""); }
+                    }
+                    for hdr in ["Accept", "Authorization", "User-Agent", "Cache-Control"]: WsActionButton {
+                        icon: @image-url("icons/plus.svg");
+                        label: hdr;
+                        height: 28px;
+                        bg: root.theme-surface-alt;
+                        fg: root.theme-text;
+                        border-col: root.theme-border;
+                        disabled: (hdr == "Authorization" && root.has-authorization-header)
+                            || (hdr == "User-Agent" && root.has-user-agent-header);
+                        clicked => { root.add-header(hdr); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text { horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; text: "KEY"; color: root.theme-text-muted; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                    Text { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: "VALUE"; color: root.theme-text-muted; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                    Rectangle { width: 32px; }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        if root.headers.length == 0: Text {
+                            text: "Add headers sent during the WebSocket upgrade handshake.";
+                            color: root.theme-text-muted;
+                            font-size: 12px;
+                        }
+                        for row[idx] in root.headers: HorizontalLayout {
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                height: 32px;
+                                text: row.key;
+                                placeholder-text: "Header name";
+                                edited(val) => { root.update-header-key(idx, val); }
+                            }
+                            LineEdit {
+                                horizontal-stretch: 2;
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                height: 32px;
+                                text: row.value;
+                                placeholder-text: "Header value";
+                                edited(val) => { root.update-header-value(idx, val); }
+                            }
+                            Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                cross-axis-self-alignment: center;
+                                border-radius: 5px;
+                                background: del-h.has-hover ? #ef4444 : root.theme-card;
+                                del-h := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.remove-header(idx); }
+                                }
+                                Image {
+                                    width: 16px;
+                                    height: 16px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    source: @image-url("icons/trash.svg");
+                                    colorize: del-h.has-hover ? #ffffff : root.theme-text-muted;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.active-subtab == 1: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+                    WsActionButton {
+                        icon: @image-url("icons/plus.svg");
+                        label: "Add Param";
+                        height: 28px;
+                        bg: root.theme-accent;
+                        fg: root.on-accent;
+                        clicked => { root.add-query-param(); }
+                    }
+                    Text {
+                        text: "Auto-synced with request URL";
+                        color: root.theme-text-muted;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text { horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; text: "KEY"; color: root.theme-text-muted; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                    Text { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: "VALUE"; color: root.theme-text-muted; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                    Rectangle { width: 32px; }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        if root.query-params.length == 0: Text {
+                            text: "No query parameters. Type ?key=value in the URL or click Add Param.";
+                            color: root.theme-text-muted;
+                            font-size: 12px;
+                        }
+                        for row[idx] in root.query-params: HorizontalLayout {
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                height: 32px;
+                                text: row.key;
+                                placeholder-text: "Parameter name";
+                                edited(val) => { root.update-query-key(idx, val); }
+                            }
+                            LineEdit {
+                                horizontal-stretch: 2;
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                height: 32px;
+                                text: row.value;
+                                placeholder-text: "Parameter value";
+                                edited(val) => { root.update-query-value(idx, val); }
+                            }
+                            Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                cross-axis-self-alignment: center;
+                                border-radius: 5px;
+                                background: del-q.has-hover ? #ef4444 : root.theme-card;
+                                del-q := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.remove-query-param(idx); }
+                                }
+                                Image {
+                                    width: 16px;
+                                    height: 16px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    source: @image-url("icons/trash.svg");
+                                    colorize: del-q.has-hover ? #ffffff : root.theme-text-muted;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.active-subtab == 2: ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 12px;
+                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        cross-axis-alignment: center;
+                        Text { width: 130px; text: "Auth Type"; color: root.theme-text; vertical-alignment: center; }
+                        ComboBox {
+                            width: 240px;
+                            model: ["None", "Basic", "Bearer", "API Key", "OAuth 2.0", "Custom Header"];
+                            current-value: root.auth-type;
+                            selected(val) => {
+                                if !root.suppress-events {
+                                    root.auth-type = val;
+                                    root.auth-type-changed(val);
+                                }
+                            }
+                        }
+                    }
+                    if root.auth-type == "None": Text {
+                        text: "This request does not use authentication. Choose an Auth Type above to configure credentials.";
+                        color: root.theme-text-muted;
+                        font-size: 12px;
+                    }
+                    if root.auth-type == "Basic" || root.auth-type == "API Key" || root.auth-type == "Custom Header": HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Text { width: 130px; text: root.auth-type == "Basic" ? "Username" : (root.auth-type == "API Key" ? "Key Name" : "Header Name"); color: root.theme-text; vertical-alignment: center; }
+                        LineEdit { horizontal-stretch: 1; text: root.auth-username; edited(val) => { root.auth-username-changed(val); } }
+                    }
+                    if root.auth-type != "None": HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Text { width: 130px; text: root.auth-type == "Basic" ? "Password" : (root.auth-type == "Bearer" || root.auth-type == "OAuth 2.0" ? "Token" : "Value"); color: root.theme-text; vertical-alignment: center; }
+                        LineEdit { horizontal-stretch: 1; text: root.auth-secret; input-type: InputType.password; edited(val) => { root.auth-secret-changed(val); } }
+                    }
+                    if root.auth-type == "API Key": HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        cross-axis-alignment: center;
+                        Text { width: 130px; text: "Add To"; color: root.theme-text; vertical-alignment: center; }
+                        ComboBox {
+                            width: 180px;
+                            model: ["Header", "Query"];
+                            current-value: root.auth-location;
+                            selected(val) => {
+                                if !root.suppress-events {
+                                    root.auth-location = val;
+                                    root.auth-location-changed(val);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.active-subtab == 3: ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 12px;
+                    alignment: start;
+                    Text { text: "WebSocket connection settings"; color: root.theme-text; font-size: 13px; font-weight: 600; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Text { width: 180px; text: "Subprotocols"; color: root.theme-text; vertical-alignment: center; }
+                        LineEdit { horizontal-stretch: 1; text: root.subprotocols; placeholder-text: "chat.v1, graphql-ws"; edited(val) => { root.subprotocols-changed(val); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Text { width: 180px; text: "Connect timeout (ms)"; color: root.theme-text; vertical-alignment: center; }
+                        LineEdit { horizontal-stretch: 1; text: root.connect-timeout; edited(val) => { root.connect-timeout-changed(val); } }
+                    }
+                    Text {
+                        text: "Subprotocols are negotiated during the WebSocket upgrade. Query parameters and headers apply to that same handshake.";
+                        color: root.theme-text-muted;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
