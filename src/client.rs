@@ -125,6 +125,10 @@ impl WsClient {
             .connect_timeout
             .unwrap_or(self.config.default_connect_timeout);
 
+        if parsed_url.scheme() == "wss" {
+            ensure_rustls_crypto_provider();
+        }
+
         let connect_fut = connect_async_with_config(ws_req, Some(ws_config), disable_nagle);
         let (stream, response) = tokio::time::timeout(timeout, connect_fut)
             .await
@@ -263,6 +267,12 @@ impl WsReceiver {
     }
 }
 
+fn ensure_rustls_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+}
+
 fn apply_auth_headers(headers: &mut HeaderMap, auth: &WsAuth) -> Result<(), WsClientError> {
     match auth {
         WsAuth::None => Ok(()),
@@ -373,6 +383,23 @@ mod tests {
         let req = WsRequest::new("https://example.com/socket");
         let err = client.connect(&req).await.err().unwrap();
         assert!(matches!(err, WsClientError::UnsupportedScheme(s) if s == "https"));
+    }
+
+    #[tokio::test]
+    async fn test_wss_does_not_panic_without_preinstalled_crypto_provider() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (_tcp, _) = listener.accept().await.unwrap();
+        });
+
+        let client = WsClient::new();
+        let req = WsRequest::new(format!("wss://{addr}/socket"))
+            .with_connect_timeout(Duration::from_secs(3));
+        let result = client.connect(&req).await;
+        assert!(result.is_err());
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+        server.await.unwrap();
     }
 
     #[tokio::test]
