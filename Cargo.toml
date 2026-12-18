@@ -12,7 +12,7 @@ http = "1.6.0"
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-sipa-plugin-sdk = { path = "../../core/crates/sipa-plugin-sdk" }
+sipa-plugin-sdk = "0.0.1"
 tokio = { version = "1.54.2", features = ["full"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 url = "2.5.9"
